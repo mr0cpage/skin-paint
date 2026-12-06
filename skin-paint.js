@@ -189,7 +189,7 @@ function templateCanvas() {
 }
 
 const E = { look: 'chunky', view: 'runner', mode: 'paint', tool: 'pencil', size: 1, color: '#e5383b', c32: hex32('#e5383b'), mirror: true, grid: true, names: true, recent: [], baseId: 'nova', raw: false, name: '', slot: 0,
-  note: null, over: '', busy: false, mine: null, mineAt: 0, image: '', imageId: '', handed: null, perf: { strokes: [], frames: [] } };
+  note: null, over: '', busy: false, mine: null, mineAt: 0, image: '', imageId: '', handed: null, localApplied: false, perf: { strokes: [], frames: [] } };
 window.__skinPaint = E;
 const doc = canvasOf(), docX = doc.getContext('2d', { willReadFrequently: true });
 let DI = docX.createImageData(SIDE, SIDE), D32 = new Uint32Array(DI.data.buffer), B32 = new Uint32Array(AREA);
@@ -346,10 +346,66 @@ function refresh() {
   })().finally(() => { asking = null; });
 }
 let handTimer = null;
-function hand() { const g = GM(); if (!g || !g.ready || !g.instance) return false; const want = E.image && E.imageId ? E.imageId : '';
+function hand() { if (E.localApplied) return true; const g = GM(); if (!g || !g.ready || !g.instance) return false; const want = E.image && E.imageId ? E.imageId : '';
   if (E.handed !== want) { try { if (want) g.instance.SendMessage('Storm edition', 'TextureSet', JSON.stringify({ slot: 'runner', image: E.image })); else if (E.handed) g.instance.SendMessage('Storm edition', 'TextureClear', 'runner'); } catch (e) { console.warn(e); return false; } E.handed = want; }
   if (g.loadout) { if (want) g.loadout.own = want; else delete g.loadout.own; }
   return true; }
+
+let localToastTimer = 0;
+function localToast(message) {
+  let el = document.getElementById('sp-local-toast');
+  if (!el) { el = document.createElement('div'); el.id = 'sp-local-toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = message; el.classList.remove('out', 'show'); void el.offsetWidth; el.classList.add('show');
+  clearTimeout(localToastTimer); localToastTimer = setTimeout(() => { el.classList.remove('show'); el.classList.add('out'); }, 2000);
+}
+function toggleLocalSkin(force) {
+  const g = GM();
+  if (!g || !g.ready || !g.instance) { localToast('Vui lòng vào trận trước khi áp dụng skin'); return false; }
+  const on = typeof force === 'boolean' ? force : !E.localApplied;
+  try {
+    if (on) {
+      flush();
+      const image = pngUrl(D32);
+      g.instance.SendMessage('Storm edition', 'TextureSet', JSON.stringify({ slot: 'runner', image }));
+      E.localApplied = true;
+      localToast('Your skin is apply');
+    } else {
+      g.instance.SendMessage('Storm edition', 'TextureClear', 'runner');
+      E.localApplied = false;
+      E.handed = null;
+      hand();
+      localToast('Your skin is disapply');
+    }
+    const b = document.getElementById('sp-local-toggle');
+    if (b) { b.classList.toggle('on', E.localApplied); b.setAttribute('aria-pressed', String(E.localApplied)); b.title = E.localApplied ? 'Tắt skin cá nhân (O)' : 'Áp dụng skin cá nhân (O)'; }
+    return true;
+  } catch (err) { console.warn('[skin-paint] local skin toggle failed', err); localToast('Không thể áp dụng skin lúc này'); return false; }
+}
+function installFloatingControls() {
+  if (!document.getElementById('sp-local-toggle')) {
+    const b = document.createElement('button'); b.id = 'sp-local-toggle'; b.type = 'button'; b.textContent = 'O'; b.title = 'Áp dụng skin cá nhân (O)'; b.setAttribute('aria-label', 'Bật hoặc tắt skin cá nhân'); b.setAttribute('aria-pressed', 'false'); document.body.appendChild(b);
+    b.addEventListener('click', () => toggleLocalSkin());
+    let drag = null;
+    b.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, left: b.offsetLeft, top: b.offsetTop, moved: false }; b.setPointerCapture(e.pointerId); });
+    b.addEventListener('pointermove', (e) => { if (!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy)>7) drag.moved=true; if (drag.moved) { b.style.left=Math.max(4,Math.min(innerWidth-b.offsetWidth-4,drag.left+dx))+'px'; b.style.top=Math.max(4,Math.min(innerHeight-b.offsetHeight-4,drag.top+dy))+'px'; b.style.right='auto'; b.style.bottom='auto'; } });
+    b.addEventListener('pointerup', () => { if (drag?.moved) { b.dataset.dragged='1'; setTimeout(()=>delete b.dataset.dragged,0); } drag=null; });
+  }
+  if (!document.getElementById('sp-menu-toggle')) {
+    const b = document.createElement('button'); b.id = 'sp-menu-toggle'; b.type = 'button'; b.textContent = '✎'; b.title = 'Ẩn / hiện trình tạo skin'; b.setAttribute('aria-label', 'Ẩn hoặc hiện trình tạo skin'); document.body.appendChild(b);
+    b.addEventListener('click', () => { if (shown()) MN()?.closePanel?.(); else open(); });
+    let drag = null;
+    b.addEventListener('pointerdown', (e) => { drag={x:e.clientX,y:e.clientY,left:b.offsetLeft,top:b.offsetTop,moved:false}; b.setPointerCapture(e.pointerId); });
+    b.addEventListener('pointermove', (e) => { if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>7)drag.moved=true;if(drag.moved){b.style.left=Math.max(4,Math.min(innerWidth-b.offsetWidth-4,drag.left+dx))+'px';b.style.top=Math.max(4,Math.min(innerHeight-b.offsetHeight-4,drag.top+dy))+'px';b.style.right='auto';b.style.bottom='auto';} });
+    b.addEventListener('pointerup',()=>{drag=null;});
+  }
+}
+installFloatingControls();
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'o' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') || e.target?.isContentEditable) return;
+  e.preventDefault(); toggleLocalSkin();
+});
+
 const others = new Map();
 const ofPlayer = async (playerId) => { try { const look = await api.playerLook(playerId), id = look && isId(look.ownSkin) ? look.ownSkin : ''; if (!id) return null;
   if (!others.has(id)) { const r = await api.skin(id); if (!isPng(r?.image)) return null; if (others.size >= 16) others.delete(others.keys().next().value); others.set(id, r.image); } return { id, image: others.get(id) }; } catch (e) { return null; } };
@@ -482,7 +538,7 @@ function drawPal() { if (!rootEl) return; const sw = (c, extra = '') => `<button
   $('.sp-now', rootEl).innerHTML = `<div class="sp-sizes" role="group" aria-label="Brush size">${[1, 2, 3].map((s) => `<button type="button" class="sp-size${E.size === s ? ' on' : ''}" data-sp-size="${s}" aria-label="Brush ${s}" aria-pressed="${E.size === s}"><i style="width:${4 + s * 5}px;height:${4 + s * 5}px"></i></button>`).join('')}</div>
       <span class="sp-cur" style="--c:${E.color}" aria-label="Your colour"></span><div class="sp-rec" aria-label="Colours you used">${E.recent.map((c) => sw(c, ' sm')).join('') || '<small>Colours you use show up here</small>'}</div>`;
   $('.sp-sws', rootEl).innerHTML = `${PALETTE.map((c) => sw(c)).join('')}<label class="sp-sw any" aria-label="Any colour"><input type="color" data-sp-any value="${E.color}"></label>`; }
-function drawFiles() { if (!rootEl) return; $('.sp-files', rootEl).innerHTML = `<button type="button" class="btn sm sp-fb" data-sp="start">${ic('start')}<span>${lbl('Start from')}</span></button><label class="btn sm sp-fb sp-file">${ic('up')}<span>${lbl('Upload')}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-sp-file></label><button type="button" class="btn sm sp-fb" data-sp="downloads">${ic('down')}<span>${lbl('Download')}</span></button>`; }
+function drawFiles() { if (!rootEl) return; $('.sp-files', rootEl).innerHTML = `<button type="button" class="btn sm sp-fb" data-sp="start">${ic('start')}<span>Chọn mẫu</span></button><label class="btn sm sp-fb sp-file">${ic('up')}<span>Tải ảnh lên</span><input type="file" accept="image/png,image/jpeg,image/webp" data-sp-file></label><button type="button" class="btn sm sp-fb" data-sp="downloads">${ic('down')}<span>Tải xuống</span></button><a class="btn sm sp-fb sp-website" href="https://mr0c-hook-rsvip.vercel.app" target="_blank" rel="noopener noreferrer">MY WEBSITE MAKE SKIN</a>`; }
 function drawBar() { if (!rootEl) return; const m = E.mine, pass = !!m?.pass;
   $('.sp-bar', rootEl).innerHTML = `<button type="button" class="btn gold sp-save" data-sp="save"${E.busy ? ' disabled' : ''}>${pass || !S.signedIn ? '' : ic('lock')}<span>${E.busy ? 'Savingâ€¦' : pass ? 'Save and wear' : 'Wear it'}</span>${!pass && S.signedIn ? '<em>RS Pass</em>' : ''}</button>`; }
 function drawNote() { if (!rootEl) return; const el = $('.sp-note', rootEl), n = E.note; el.hidden = !n; if (!n) return;
@@ -692,4 +748,5 @@ css.textContent = `#panel[data-id="skinpaint"]{padding:20px 26px}
 .os-thumb{width:176px;height:176px;border-radius:12px;flex:none;object-fit:cover;image-rendering:pixelated;background:rgba(40,90,170,.08)}.os-gone{display:grid;place-items:center;font-size:12px;opacity:.6;text-align:center}
 .os-meta{margin:0;font-size:13px;opacity:.8}.os-reason{flex:1 1 180px;min-width:0;height:34px;padding:0 10px;border-radius:10px;border:1px solid rgba(40,90,170,.25);background:rgba(255,255,255,.8);font:inherit;font-size:13px}.os-barred{margin-bottom:6px}
 @media(max-width:700px){.os-row{flex-direction:column;align-items:stretch}.os-thumb{width:100%;height:auto;aspect-ratio:1}}`;
+css.textContent += "\n#sp-local-toggle,#sp-menu-toggle{position:fixed;z-index:99999;width:52px;height:52px;border:0;border-radius:50%;display:grid;place-items:center;background:#12305c;color:#fff;font:800 19px/1 system-ui;box-shadow:0 8px 24px rgba(0,0,0,.28);touch-action:none;user-select:none}\n#sp-local-toggle{right:18px;bottom:22px}#sp-menu-toggle{right:18px;bottom:84px;background:#fff;color:#12305c;font-size:24px}\n#sp-local-toggle.on{background:#16834b;box-shadow:0 0 0 4px rgba(22,131,75,.2),0 8px 24px rgba(0,0,0,.28)}\n#sp-local-toast{position:fixed;z-index:100000;right:16px;top:18px;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:14px;background:#12305c;color:#fff;font:700 14px/1.35 system-ui;box-shadow:0 10px 30px rgba(0,0,0,.25);opacity:0;transform:translateX(120%);pointer-events:none}\n#sp-local-toast.show{animation:spToastIn .28s ease-out forwards}#sp-local-toast.out{animation:spToastOut .35s ease-in forwards}\n@keyframes spToastIn{to{opacity:1;transform:translateX(0)}}@keyframes spToastOut{to{opacity:0;transform:translateX(-120%)}}\n.sp-website{font-size:10px!important;padding:0 9px!important;white-space:nowrap;text-decoration:none!important}\n@media(max-width:600px){#sp-local-toggle{right:12px;bottom:18px}#sp-menu-toggle{right:12px;bottom:78px}.sp-website{font-size:9px!important}}\n";
 document.head.appendChild(css);
