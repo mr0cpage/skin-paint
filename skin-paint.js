@@ -389,10 +389,11 @@ function installFloatingControls() {
     b.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, left: b.offsetLeft, top: b.offsetTop, moved: false }; b.setPointerCapture(e.pointerId); });
     b.addEventListener('pointermove', (e) => { if (!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy)>7) drag.moved=true; if (drag.moved) { b.style.left=Math.max(4,Math.min(innerWidth-b.offsetWidth-4,drag.left+dx))+'px'; b.style.top=Math.max(4,Math.min(innerHeight-b.offsetHeight-4,drag.top+dy))+'px'; b.style.right='auto'; b.style.bottom='auto'; } });
     b.addEventListener('pointerup', () => { if (drag?.moved) { b.dataset.dragged='1'; setTimeout(()=>delete b.dataset.dragged,0); } drag=null; });
+    b.addEventListener('click', (e) => { if (b.dataset.dragged === '1') { e.preventDefault(); e.stopImmediatePropagation(); } });
   }
   if (!document.getElementById('sp-menu-toggle')) {
     const b = document.createElement('button'); b.id = 'sp-menu-toggle'; b.type = 'button'; b.textContent = '✎'; b.title = 'Ẩn / hiện trình tạo skin'; b.setAttribute('aria-label', 'Ẩn hoặc hiện trình tạo skin'); document.body.appendChild(b);
-    b.addEventListener('click', () => { if (shown()) MN()?.closePanel?.(); else open(); });
+    b.addEventListener('click', (e) => { if (b.dataset.dragged === '1') { e.preventDefault(); e.stopImmediatePropagation(); return; } if (shown()) MN()?.closePanel?.(); else open(); });
     let drag = null;
     b.addEventListener('pointerdown', (e) => { drag={x:e.clientX,y:e.clientY,left:b.offsetLeft,top:b.offsetTop,moved:false}; b.setPointerCapture(e.pointerId); });
     b.addEventListener('pointermove', (e) => { if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>7)drag.moved=true;if(drag.moved){b.style.left=Math.max(4,Math.min(innerWidth-b.offsetWidth-4,drag.left+dx))+'px';b.style.top=Math.max(4,Math.min(innerHeight-b.offsetHeight-4,drag.top+dy))+'px';b.style.right='auto';b.style.bottom='auto';} });
